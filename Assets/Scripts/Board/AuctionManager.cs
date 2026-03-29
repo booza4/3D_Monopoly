@@ -12,7 +12,9 @@ namespace Monopoly.Board
         public static AuctionManager Instance { get; private set; }
 
         [Header("Settings")]
+#pragma warning disable CS0414
         [SerializeField] private float biddingTimerDuration = 15f;
+#pragma warning restore CS0414
 
         private NetworkVariable<int> auctionPropertyIndex = new NetworkVariable<int>();
         private NetworkVariable<int> currentHighBid = new NetworkVariable<int>();

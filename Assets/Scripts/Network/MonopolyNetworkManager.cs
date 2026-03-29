@@ -35,6 +35,9 @@ namespace Monopoly.Network
         [Header("Lobby")]
         [SerializeField] private string lobbyName = "MonopolyRoom";
 
+        [Header("Player")]
+        [SerializeField] private GameObject playerPrefab;
+
         // ──────────────────────────────────────────────────────────────
         //  State
         // ──────────────────────────────────────────────────────────────
@@ -44,6 +47,9 @@ namespace Monopoly.Network
         // Lobby heartbeat so the host lobby doesn't expire
         private float lobbyHeartbeatTimer;
         private const float LobbyHeartbeatInterval = 15f;
+
+        // Guard: prevents concurrent Host/Client start calls (e.g. double button-tap)
+        private bool _isStarting = false;
 
         public string JoinCode => joinCode;
         public bool IsAuthenticated => AuthenticationService.Instance != null &&
@@ -76,7 +82,16 @@ namespace Monopoly.Network
 
         private void Start()
         {
-            // Subscribe to NGO connection callbacks
+            if (NetworkManager.Singleton == null)
+            {
+                Debug.LogError("[MonopolyNetworkManager] NetworkManager.Singleton is null in Start(). " +
+                               "Ensure a NetworkManager exists in the scene.");
+                return;
+            }
+
+            // Enable connection approval so the approval callback is honoured
+            NetworkManager.Singleton.NetworkConfig.ConnectionApproval = true;
+
             NetworkManager.Singleton.ConnectionApprovalCallback  += HandleConnectionApproval;
             NetworkManager.Singleton.OnClientConnectedCallback   += OnClientConnected;
             NetworkManager.Singleton.OnClientDisconnectCallback  += OnClientDisconnected;
@@ -84,8 +99,11 @@ namespace Monopoly.Network
 
         private void Update()
         {
-            // Keep host lobby alive with periodic heartbeats
-            if (activeLobby != null && NetworkManager.Singleton.IsHost)
+            // Keep host lobby alive with periodic heartbeats.
+            // Guard against NetworkManager.Singleton being null during shutdown.
+            if (activeLobby != null &&
+                NetworkManager.Singleton != null &&
+                NetworkManager.Singleton.IsHost)
             {
                 lobbyHeartbeatTimer -= Time.deltaTime;
                 if (lobbyHeartbeatTimer <= 0f)
@@ -115,6 +133,9 @@ namespace Monopoly.Network
         /// </summary>
         public async Task InitialiseAndAuthAsync()
         {
+            // Already fully authenticated — nothing to do.
+            // Note: concurrent sign-in races are prevented upstream by the _isStarting
+            // guard on StartHost/StartClient, so no secondary IsSigningIn check is needed.
             if (UnityServices.State == ServicesInitializationState.Initialized &&
                 AuthenticationService.Instance.IsSignedIn)
             {
@@ -135,13 +156,123 @@ namespace Monopoly.Network
         }
 
         // ──────────────────────────────────────────────────────────────
-        //  HOST FLOW
+        //  LOCAL HOST FLOW  (Relay 없음 — 127.0.0.1 직접)
+        // ──────────────────────────────────────────────────────────────
+        /// <summary>
+        /// Relay / Lobby / UGS 없이 127.0.0.1:7777 로컬 호스트를 즉시 시작한다.
+        /// 에디터 내 빠른 테스트 전용.
+        /// </summary>
+        public void StartLocalHost()
+        {
+            if (_isStarting)
+            {
+                Debug.LogWarning("[LocalHost] StartLocalHost() ignored — a start operation is already in progress.");
+                return;
+            }
+            _isStarting = true;
+            Debug.Log("[LocalHost] 127.0.0.1:7777 로컬 호스트 시작.");
+            try
+            {
+                // Relay 데이터를 완전히 제거하고 순수 TCP/UDP 로컬로 설정
+                var transport = NetworkManager.Singleton.GetComponent<UnityTransport>();
+                if (transport == null)
+                {
+                    Debug.LogError("[LocalHost] UnityTransport 컴포넌트를 찾을 수 없습니다!");
+                    OnConnectionFailed?.Invoke("UnityTransport not found.");
+                    return;
+                }
+                transport.SetConnectionData("127.0.0.1", 7777);
+
+                bool ok = NetworkManager.Singleton.StartHost();
+                if (ok)
+                {
+                    Debug.Log("[LocalHost] NGO Host 시작 성공 (127.0.0.1:7777).");
+                    OnConnectedAsHost?.Invoke();
+                }
+                else
+                {
+                    Debug.LogError("[LocalHost] NetworkManager.StartHost() 가 false를 반환했습니다.");
+                    OnConnectionFailed?.Invoke("StartHost returned false.");
+                }
+            }
+            catch (Exception e)
+            {
+                string msg = "[LocalHost] 예외: " + e.Message;
+                Debug.LogError(msg);
+                OnConnectionFailed?.Invoke(msg);
+            }
+            finally
+            {
+                _isStarting = false;
+            }
+        }
+
+        // ──────────────────────────────────────────────────────────────
+        //  LOCAL CLIENT FLOW  (Relay 없음 — 127.0.0.1 직접)
+        // ──────────────────────────────────────────────────────────────
+        /// <summary>
+        /// Relay / Lobby / UGS 없이 127.0.0.1:7777 로컬 클라이언트로 즉시 접속한다.
+        /// 에디터 내 빠른 테스트 전용.
+        /// </summary>
+        public void StartLocalClient()
+        {
+            if (_isStarting)
+            {
+                Debug.LogWarning("[LocalClient] StartLocalClient() ignored — a start operation is already in progress.");
+                return;
+            }
+            _isStarting = true;
+            Debug.Log("[LocalClient] 127.0.0.1:7777 로컬 클라이언트 접속.");
+            try
+            {
+                var transport = NetworkManager.Singleton.GetComponent<UnityTransport>();
+                if (transport == null)
+                {
+                    Debug.LogError("[LocalClient] UnityTransport 컴포넌트를 찾을 수 없습니다!");
+                    OnConnectionFailed?.Invoke("UnityTransport not found.");
+                    return;
+                }
+                transport.SetConnectionData("127.0.0.1", 7777);
+
+                bool ok = NetworkManager.Singleton.StartClient();
+                if (ok)
+                {
+                    Debug.Log("[LocalClient] NGO Client 시작 성공 — 호스트 대기 중 (127.0.0.1:7777).");
+                    // HideCanvas는 OnClientConnected → OnConnectedAsClient 이벤트에서 처리됨
+                }
+                else
+                {
+                    Debug.LogError("[LocalClient] NetworkManager.StartClient() 가 false를 반환했습니다.");
+                    OnConnectionFailed?.Invoke("StartClient returned false.");
+                }
+            }
+            catch (Exception e)
+            {
+                string msg = "[LocalClient] 예외: " + e.Message;
+                Debug.LogError(msg);
+                OnConnectionFailed?.Invoke(msg);
+            }
+            finally
+            {
+                _isStarting = false;
+            }
+        }
+
+        // ──────────────────────────────────────────────────────────────
+        //  HOST FLOW  (Relay)
         // ──────────────────────────────────────────────────────────────
         /// <summary>
         /// Authenticate → Allocate Relay → Create Lobby → Start NGO Host.
         /// </summary>
         public async void StartHost()
         {
+            // Prevent double-invocation (e.g. two listeners on the same button)
+            if (_isStarting)
+            {
+                Debug.LogWarning("[Host] StartHost() ignored — a start operation is already in progress.");
+                return;
+            }
+            _isStarting = true;
             Debug.Log("[Host] StartHost() called.");
             try
             {
@@ -184,6 +315,10 @@ namespace Monopoly.Network
                 Debug.LogError(msg);
                 OnConnectionFailed?.Invoke(msg);
             }
+            finally
+            {
+                _isStarting = false;
+            }
         }
 
         // ──────────────────────────────────────────────────────────────
@@ -194,6 +329,13 @@ namespace Monopoly.Network
         /// </summary>
         public async void StartClient(string inputJoinCode)
         {
+            // Prevent double-invocation
+            if (_isStarting)
+            {
+                Debug.LogWarning("[Client] StartClient() ignored — a start operation is already in progress.");
+                return;
+            }
+            _isStarting = true;
             Debug.Log("[Client] StartClient() called with code: " + inputJoinCode);
             try
             {
@@ -257,6 +399,10 @@ namespace Monopoly.Network
                 Debug.LogError(msg);
                 OnConnectionFailed?.Invoke(msg);
             }
+            finally
+            {
+                _isStarting = false;
+            }
         }
 
         // ──────────────────────────────────────────────────────────────
@@ -317,6 +463,50 @@ namespace Monopoly.Network
         {
             Debug.Log($"[Network] Client connected — ClientId: {clientId}");
             OnPlayerJoined?.Invoke(clientId);
+
+            // Host spawns the player prefab for every connecting client
+            if (NetworkManager.Singleton.IsServer)
+                SpawnPlayerForClient(clientId);
+        }
+
+        /// <summary>
+        /// Instantiate the player prefab at the Start tile and register it
+        /// as the client's player object so GetPlayerNetworkObject() works.
+        /// </summary>
+        private void SpawnPlayerForClient(ulong clientId)
+        {
+            if (playerPrefab == null)
+            {
+                Debug.LogError("[MonopolyNetworkManager] playerPrefab is not assigned! Cannot spawn player.");
+                return;
+            }
+
+            Vector3 spawnPos = GetStartTileSpawnPosition();
+            var playerObj = Instantiate(playerPrefab, spawnPos, Quaternion.identity);
+            var netObj = playerObj.GetComponent<NetworkObject>();
+            netObj.SpawnAsPlayerObject(clientId);
+
+            Debug.Log($"[MonopolyNetworkManager] Spawned player for client {clientId} at {spawnPos}");
+        }
+
+        private Vector3 GetStartTileSpawnPosition()
+        {
+            // Base position: tile 0 (GO) — fallback if BoardManager not ready
+            Vector3 tilePos = new Vector3(-5f, 0f, -5f);
+            var bm = FindFirstObjectByType<Board.BoardManager>();
+            if (bm != null)
+            {
+                var wp = bm.GetWaypoint(0);
+                if (wp != null) tilePos = wp.position;
+            }
+
+            // Slight per-player offset so tokens don't stack on the same spot
+            int idx = Mathf.Max(0, NetworkManager.Singleton.ConnectedClientsIds.Count - 1);
+            float ox = (idx % 2) * 0.25f;
+            float oz = (idx / 2) * 0.25f;
+
+            // Y = tile surface (0.5) + half token height — sits on top of the tile cube
+            return new Vector3(tilePos.x + ox, tilePos.y + 0.75f, tilePos.z + oz);
         }
 
         private void OnClientDisconnected(ulong clientId)
@@ -333,14 +523,13 @@ namespace Monopoly.Network
             if (pauseStatus)
             {
                 Debug.Log("[Network] App paused (backgrounded). Maintaining connection…");
-                // On mobile, NGO keeps the UDP socket alive as long as the OS allows.
-                // If the OS kills the socket, the client will time out and receive
-                // OnClientDisconnect — handle reconnection flow there.
             }
             else
             {
+                bool connected = NetworkManager.Singleton != null &&
+                                 NetworkManager.Singleton.IsConnectedClient;
                 Debug.Log("[Network] App resumed. Connection state: " +
-                          (NetworkManager.Singleton.IsConnectedClient ? "Connected" : "Disconnected"));
+                          (connected ? "Connected" : "Disconnected"));
             }
         }
 

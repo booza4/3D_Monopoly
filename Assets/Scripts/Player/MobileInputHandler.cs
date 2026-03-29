@@ -129,8 +129,8 @@ namespace Monopoly.Player
 
                 float currentDist  = Vector2.Distance(f0.screenPosition, f1.screenPosition);
                 float prevDist     = Vector2.Distance(
-                    f0.screenPosition - f0.delta,
-                    f1.screenPosition - f1.delta);
+                    f0.screenPosition - f0.currentTouch.delta,
+                    f1.screenPosition - f1.currentTouch.delta);
 
                 float pinchDelta = currentDist - prevDist;
                 if (Mathf.Abs(pinchDelta) > 0.1f)
@@ -140,8 +140,8 @@ namespace Monopoly.Player
             }
 
             // Single-finger swipe
-            if (finger.index == 0 && finger.delta.magnitude > 1f)
-                ProcessSwipe(finger.delta);
+            if (finger.index == 0 && finger.currentTouch.delta.magnitude > 1f)
+                ProcessSwipe(finger.currentTouch.delta);
         }
 
         // ── Gesture Processors ────────────────────────────────────────────
@@ -150,8 +150,8 @@ namespace Monopoly.Player
             Debug.Log($"[MobileInputHandler] Tap at {screenPosition}");
 
             // If it's the local player's turn and we're in RollDice state → roll dice
-            var fsm = FindObjectOfType<Core.GameStateMachine>();
-            var tm  = FindObjectOfType<Core.TurnManager>();
+            var fsm = FindFirstObjectByType<Core.GameStateMachine>();
+            var tm  = FindFirstObjectByType<Core.TurnManager>();
 
             bool isMyTurn = playerToken != null &&
                             tm != null &&

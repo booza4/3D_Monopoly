@@ -33,16 +33,100 @@ namespace Monopoly.Board
         {
             if (Instance != null && Instance != this) { Destroy(gameObject); return; }
             Instance = this;
+
+            // If Inspector arrays are empty, auto-discover tiles from the scene
+            AutoDiscoverTiles();
         }
 
         public override void OnNetworkSpawn()
         {
+            // Safety net: retry auto-discover if Awake ran before scene was fully ready
+            AutoDiscoverTiles();
+
             Debug.Log($"[BoardManager] Spawned. Tiles: {TileCount}, Waypoints: {tileWaypoints?.Length}");
 
-            if (tiles == null || tiles.Length == 0)
-                Debug.LogWarning("[BoardManager] No tiles assigned! Assign via Inspector.");
-            if (tileWaypoints == null || tileWaypoints.Length == 0)
-                Debug.LogWarning("[BoardManager] No waypoints assigned! Movement will not work.");
+            // ── DIAGNOSTIC: warn loudly if tiles are missing ──
+            if (TileCount == 0)
+                Debug.LogError("[BoardManager] ⚠ TileCount is 0 after OnNetworkSpawn! " +
+                               "PlayerMovement waypoints will be empty and tokens WILL NOT MOVE. " +
+                               "Run Monopoly → Generate 3D Board, OR verify that tiles[] is populated " +
+                               "in the Inspector AND tile GameObjects are named 'Tile 0' through 'Tile 39'.");
+
+            if (tileWaypoints != null)
+            {
+                int nullWPs = 0;
+                for (int i = 0; i < tileWaypoints.Length; i++)
+                    if (tileWaypoints[i] == null) nullWPs++;
+                if (nullWPs > 0)
+                    Debug.LogError($"[BoardManager] ⚠ {nullWPs}/{tileWaypoints.Length} tileWaypoints[] entries are NULL! " +
+                                   "Tokens will be unable to animate through those tiles.");
+            }
+        }
+
+        // ── Runtime tile auto-discovery ──────────────────────────────────
+        /// <summary>
+        /// Scans the scene for tile GameObjects named "Tile 0"–"Tile 39" and
+        /// populates the tiles[] and tileWaypoints[] arrays automatically.
+        /// Skipped if arrays are already correctly sized from the Inspector/generator.
+        /// </summary>
+        private void AutoDiscoverTiles()
+        {
+            // Already populated — nothing to do
+            if (tiles != null && tiles.Length == BoardSize
+                && tileWaypoints != null && tileWaypoints.Length == BoardSize
+                && tiles[0] != null)
+                return;
+
+            // 1) Try own children first (BoardManager sits ON the GameBoard)
+            Transform parent = transform;
+
+            // 2) If no children, find the GameBoard root object
+            if (parent.childCount == 0)
+            {
+                var gameBoard = GameObject.Find("GameBoard");
+                if (gameBoard != null)
+                    parent = gameBoard.transform;
+            }
+
+            if (parent.childCount == 0)
+            {
+                Debug.LogWarning("[BoardManager] AutoDiscoverTiles: no tile children found.");
+                return;
+            }
+
+            var foundTiles     = new TileBase[BoardSize];
+            var foundWaypoints = new Transform[BoardSize];
+            int count = 0;
+
+            foreach (Transform child in parent)
+            {
+                // Match "Tile N" naming convention from MonopolyBoardGenerator
+                string childName = child.name;
+                if (!childName.StartsWith("Tile ")) continue;
+
+                if (int.TryParse(childName.Substring(5), out int idx)
+                    && idx >= 0 && idx < BoardSize)
+                {
+                    var tb = child.GetComponent<TileBase>();
+                    if (tb != null)
+                    {
+                        foundTiles[idx]     = tb;
+                        foundWaypoints[idx] = child;
+                        count++;
+                    }
+                }
+            }
+
+            if (count > 0)
+            {
+                tiles         = foundTiles;
+                tileWaypoints = foundWaypoints;
+                Debug.Log($"[BoardManager] Auto-discovered {count} tiles from '{parent.name}'.");
+            }
+            else
+            {
+                Debug.LogWarning("[BoardManager] AutoDiscoverTiles: found children but none matched 'Tile N' pattern.");
+            }
         }
 
         // ── Public API ───────────────────────────────────────────────────
@@ -57,8 +141,16 @@ namespace Monopoly.Board
         /// <summary>Return the world-space waypoint Transform for a tile index.</summary>
         public Transform GetWaypoint(int index)
         {
-            if (tileWaypoints == null || tileWaypoints.Length == 0) return null;
-            return tileWaypoints[WrapTileIndex(index)];
+            if (tileWaypoints == null || tileWaypoints.Length == 0)
+            {
+                Debug.LogError("[BoardManager] GetWaypoint: tileWaypoints array is NULL or empty!");
+                return null;
+            }
+            int wrapped = WrapTileIndex(index);
+            var wp = tileWaypoints[wrapped];
+            if (wp == null)
+                Debug.LogError($"[BoardManager] GetWaypoint({index}) → tileWaypoints[{wrapped}] is NULL!");
+            return wp;
         }
 
         /// <summary>Return the ScriptableObject PropertyData for a tile (null if not a property).</summary>

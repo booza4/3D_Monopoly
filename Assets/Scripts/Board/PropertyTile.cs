@@ -186,7 +186,7 @@ namespace Monopoly.Board
         {
             var owner  = ownerClientId.Value;
             var group  = propertyData.colorGroup;
-            var allTiles = FindObjectsOfType<PropertyTile>();
+            var allTiles = FindObjectsByType<PropertyTile>(FindObjectsSortMode.None);
             return allTiles.All(t =>
                 t.propertyData != null &&
                 t.propertyData.colorGroup == group &&
@@ -196,7 +196,7 @@ namespace Monopoly.Board
         private int CountOwnedInGroup(ColorGroup group)
         {
             var owner    = ownerClientId.Value;
-            var allTiles = FindObjectsOfType<PropertyTile>();
+            var allTiles = FindObjectsByType<PropertyTile>(FindObjectsSortMode.None);
             return allTiles.Count(t =>
                 t.propertyData != null &&
                 t.propertyData.colorGroup == group &&

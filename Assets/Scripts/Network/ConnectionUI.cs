@@ -1,4 +1,3 @@
-using System.Collections;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -23,10 +22,14 @@ namespace Monopoly.Network
         [Header("Inputs")]
         [SerializeField] private TMP_InputField joinCodeInput;
 
-        [Header("Buttons")]
+        [Header("Buttons — Relay")]
         [SerializeField] private Button hostButton;
         [SerializeField] private Button joinButton;
         [SerializeField] private Button disconnectButton;
+
+        [Header("Buttons — Local Test (no Relay)")]
+        [SerializeField] private Button localHostButton;
+        [SerializeField] private Button localClientButton;
 
         [Header("Display")]
         [SerializeField] private TextMeshProUGUI joinCodeDisplay;
@@ -35,20 +38,86 @@ namespace Monopoly.Network
         [SerializeField] private GameObject playerListEntryPrefab;
 
         // ──────────────────────────────────────────────────────────────
+        //  Private State
+        // ──────────────────────────────────────────────────────────────
+
+        // The root Canvas GameObject (ConnectionCanvas). Cached in Awake()
+        // via transform.root so it is always correct regardless of hierarchy depth.
+        private GameObject _canvasRoot;
+
+        // Whether we have successfully subscribed to MonopolyNetworkManager events.
+        private bool _subscribedToEvents;
+
+        // ──────────────────────────────────────────────────────────────
         //  Unity Lifecycle
         // ──────────────────────────────────────────────────────────────
         private void Awake()
         {
-            // Wire buttons (safe if references aren't assigned)
-            if (hostButton != null)        hostButton.onClick.AddListener(HostGame);
-            if (joinButton != null)        joinButton.onClick.AddListener(JoinGame);
-            if (disconnectButton != null)  disconnectButton.onClick.AddListener(DisconnectGame);
+            // Cache the root Canvas GameObject BEFORE any SetActive calls.
+            _canvasRoot = transform.root.gameObject;
+            Debug.Log($"[ConnectionUI] Awake — cached _canvasRoot: '{_canvasRoot.name}'");
+
+            // Remove before adding to guarantee exactly one runtime listener.
+            if (hostButton != null)
+            {
+                hostButton.onClick.RemoveListener(HostGame);
+                hostButton.onClick.AddListener(HostGame);
+            }
+            if (joinButton != null)
+            {
+                joinButton.onClick.RemoveListener(JoinGame);
+                joinButton.onClick.AddListener(JoinGame);
+            }
+            if (disconnectButton != null)
+            {
+                disconnectButton.onClick.RemoveListener(DisconnectGame);
+                disconnectButton.onClick.AddListener(DisconnectGame);
+            }
+            // ── Local Test 버튼 ──
+            if (localHostButton != null)
+            {
+                localHostButton.onClick.RemoveListener(LocalHost);
+                localHostButton.onClick.AddListener(LocalHost);
+            }
+            if (localClientButton != null)
+            {
+                localClientButton.onClick.RemoveListener(LocalClient);
+                localClientButton.onClick.AddListener(LocalClient);
+            }
         }
 
-        private void OnEnable()
+        private void Start()
         {
+            // Subscribe in Start (not OnEnable) to guarantee MonopolyNetworkManager
+            // singleton is initialised (Awake order is not guaranteed).
+            SubscribeToEvents();
+            ShowMainMenu();
+            Debug.Log("[ConnectionUI] Ready. Showing main menu.");
+        }
+
+        private void OnDestroy()
+        {
+            UnsubscribeFromEvents();
+        }
+
+        // ──────────────────────────────────────────────────────────────
+        //  Event Subscription (robust, idempotent)
+        // ──────────────────────────────────────────────────────────────
+        // We subscribe in Start() and never unsubscribe on OnDisable.
+        // This is critical because HideCanvas() deactivates our parent,
+        // which would trigger OnDisable → unsubscribe → events lost.
+        // The events MUST stay connected so we can re-show the canvas
+        // when the player disconnects.
+
+        private void SubscribeToEvents()
+        {
+            if (_subscribedToEvents) return;
             var mgr = MonopolyNetworkManager.Instance;
-            if (mgr == null) return;
+            if (mgr == null)
+            {
+                Debug.LogWarning("[ConnectionUI] MonopolyNetworkManager.Instance is null — cannot subscribe to events yet.");
+                return;
+            }
 
             mgr.OnJoinCodeReceived  += HandleJoinCodeReceived;
             mgr.OnConnectedAsHost   += HandleConnectedAsHost;
@@ -56,10 +125,13 @@ namespace Monopoly.Network
             mgr.OnConnectionFailed  += HandleConnectionFailed;
             mgr.OnPlayerJoined      += HandlePlayerJoined;
             mgr.OnPlayerLeft        += HandlePlayerLeft;
+            _subscribedToEvents = true;
+            Debug.Log("[ConnectionUI] Subscribed to MonopolyNetworkManager events.");
         }
 
-        private void OnDisable()
+        private void UnsubscribeFromEvents()
         {
+            if (!_subscribedToEvents) return;
             var mgr = MonopolyNetworkManager.Instance;
             if (mgr == null) return;
 
@@ -69,12 +141,8 @@ namespace Monopoly.Network
             mgr.OnConnectionFailed  -= HandleConnectionFailed;
             mgr.OnPlayerJoined      -= HandlePlayerJoined;
             mgr.OnPlayerLeft        -= HandlePlayerLeft;
-        }
-
-        private void Start()
-        {
-            ShowMainMenu();
-            Debug.Log("[ConnectionUI] Ready. Showing main menu.");
+            _subscribedToEvents = false;
+            Debug.Log("[ConnectionUI] Unsubscribed from MonopolyNetworkManager events.");
         }
 
         // ──────────────────────────────────────────────────────────────
@@ -85,6 +153,10 @@ namespace Monopoly.Network
         public void HostGame()
         {
             Debug.Log("[ConnectionUI] HostGame() triggered.");
+
+            // Late-subscribe in case Start() ran before the singleton was ready.
+            SubscribeToEvents();
+
             SetStatus("Initialising services…");
             ShowLoading(true);
             SetButtonsInteractable(false);
@@ -103,6 +175,10 @@ namespace Monopoly.Network
             }
 
             Debug.Log("[ConnectionUI] JoinGame() triggered with code: " + code);
+
+            // Late-subscribe in case Start() ran before the singleton was ready.
+            SubscribeToEvents();
+
             SetStatus("Connecting…");
             ShowLoading(true);
             SetButtonsInteractable(false);
@@ -118,6 +194,88 @@ namespace Monopoly.Network
             SetStatus("Disconnected.");
         }
 
+        // ── Local Test (Relay 없이 127.0.0.1 직접 접속) ─────────────────
+
+        /// <summary>
+        /// [LOCAL HOST] — Relay 없이 127.0.0.1 로컬 호스트로 즉시 시작.
+        /// NetworkManager의 Transport가 UnityTransport일 때 127.0.0.1:7777로 동작.
+        /// </summary>
+        public void LocalHost()
+        {
+            Debug.Log("[ConnectionUI] LocalHost() — NetworkManager.StartHost() 호출 (no Relay).");
+            SubscribeToEvents();
+            SetStatus("로컬 호스트 시작 중…");
+            SetButtonsInteractable(false);
+
+            var nm = Unity.Netcode.NetworkManager.Singleton;
+            if (nm == null)
+            {
+                SetStatus("NetworkManager를 찾을 수 없습니다!");
+                SetButtonsInteractable(true);
+                return;
+            }
+
+            // UnityTransport를 127.0.0.1 로 강제 설정 (이미 기본값이지만 명시적으로 보장)
+            var transport = nm.GetComponent<Unity.Netcode.Transports.UTP.UnityTransport>();
+            if (transport != null)
+                transport.SetConnectionData("127.0.0.1", 7777);
+
+            bool ok = nm.StartHost();
+            if (ok)
+            {
+                Debug.Log("[ConnectionUI] LocalHost: StartHost 성공.");
+                SetStatus("로컬 호스트 실행 중 (127.0.0.1:7777)");
+                HideCanvas();
+            }
+            else
+            {
+                Debug.LogError("[ConnectionUI] LocalHost: StartHost 실패!");
+                SetStatus("StartHost 실패. 이미 실행 중인지 확인하세요.");
+                SetButtonsInteractable(true);
+            }
+        }
+
+        /// <summary>
+        /// [LOCAL CLIENT] — Relay 없이 127.0.0.1 로컬 클라이언트로 즉시 접속.
+        /// 같은 PC에서 두 번째 에디터 인스턴스 또는 빌드 클라이언트 테스트에 사용.
+        /// </summary>
+        public void LocalClient()
+        {
+            Debug.Log("[ConnectionUI] LocalClient() — NetworkManager.StartClient() 호출 (no Relay).");
+            SubscribeToEvents();
+            SetStatus("로컬 클라이언트 접속 중…");
+            SetButtonsInteractable(false);
+
+            var nm = Unity.Netcode.NetworkManager.Singleton;
+            if (nm == null)
+            {
+                SetStatus("NetworkManager를 찾을 수 없습니다!");
+                SetButtonsInteractable(true);
+                return;
+            }
+
+            // UnityTransport를 127.0.0.1 로 강제 설정
+            var transport = nm.GetComponent<Unity.Netcode.Transports.UTP.UnityTransport>();
+            if (transport != null)
+                transport.SetConnectionData("127.0.0.1", 7777);
+
+            bool ok = nm.StartClient();
+            if (ok)
+            {
+                Debug.Log("[ConnectionUI] LocalClient: StartClient 성공 — 즉시 캔버스 숨김.");
+                SetStatus("로컬 서버에 연결됨 (127.0.0.1:7777)");
+                // 로컬 직접 접속은 MonopolyNetworkManager Relay 이벤트가 발생하지 않으므로
+                // LocalHost()와 동일하게 StartClient() 성공 즉시 UI를 닫는다.
+                HideCanvas();
+            }
+            else
+            {
+                Debug.LogError("[ConnectionUI] LocalClient: StartClient 실패!");
+                SetStatus("StartClient 실패. 호스트가 먼저 실행 중인지 확인하세요.");
+                SetButtonsInteractable(true);
+            }
+        }
+
         // ──────────────────────────────────────────────────────────────
         //  MonopolyNetworkManager Event Handlers
         // ──────────────────────────────────────────────────────────────
@@ -131,18 +289,16 @@ namespace Monopoly.Network
 
         private void HandleConnectedAsHost()
         {
-            Debug.Log("[ConnectionUI] Connected as Host.");
+            Debug.Log("[ConnectionUI] HandleConnectedAsHost — hiding canvas.");
             ShowLoading(false);
-            ShowLobbyPanel();
-            SetStatus("Hosting — waiting for players…");
+            HideCanvas();
         }
 
         private void HandleConnectedAsClient()
         {
-            Debug.Log("[ConnectionUI] Connected as Client.");
+            Debug.Log("[ConnectionUI] HandleConnectedAsClient — hiding canvas.");
             ShowLoading(false);
-            ShowLobbyPanel();
-            SetStatus("Connected to host!");
+            HideCanvas();
         }
 
         private void HandleConnectionFailed(string error)
@@ -170,6 +326,7 @@ namespace Monopoly.Network
         // ──────────────────────────────────────────────────────────────
         private void ShowMainMenu()
         {
+            ShowCanvas();
             if (mainMenuPanel != null) mainMenuPanel.SetActive(true);
             if (lobbyPanel    != null) lobbyPanel.SetActive(false);
             ShowLoading(false);
@@ -189,6 +346,33 @@ namespace Monopoly.Network
             if (loadingPanel != null) loadingPanel.SetActive(show);
         }
 
+        /// <summary>
+        /// Disables the entire root Canvas so the game camera is fully unblocked.
+        /// Uses _canvasRoot cached in Awake (= transform.root = ConnectionCanvas).
+        /// </summary>
+        private void HideCanvas()
+        {
+            if (_canvasRoot != null)
+            {
+                _canvasRoot.SetActive(false);
+                Debug.Log($"[ConnectionUI] Canvas '{_canvasRoot.name}' hidden — game started.");
+            }
+            else
+            {
+                Debug.LogError("[ConnectionUI] HideCanvas: _canvasRoot is null!");
+            }
+        }
+
+        /// <summary>Restores the root Canvas when the player disconnects and returns to menu.</summary>
+        private void ShowCanvas()
+        {
+            if (_canvasRoot != null)
+            {
+                _canvasRoot.SetActive(true);
+                Debug.Log($"[ConnectionUI] Canvas '{_canvasRoot.name}' shown.");
+            }
+        }
+
         private void SetStatus(string message)
         {
             if (statusText != null)
@@ -198,8 +382,10 @@ namespace Monopoly.Network
 
         private void SetButtonsInteractable(bool interactable)
         {
-            if (hostButton != null) hostButton.interactable = interactable;
-            if (joinButton != null) joinButton.interactable = interactable;
+            if (hostButton        != null) hostButton.interactable        = interactable;
+            if (joinButton        != null) joinButton.interactable        = interactable;
+            if (localHostButton   != null) localHostButton.interactable   = interactable;
+            if (localClientButton != null) localClientButton.interactable = interactable;
         }
 
         /// <summary>Refreshes the lobby player list from connected NGO clients.</summary>
@@ -207,7 +393,6 @@ namespace Monopoly.Network
         {
             if (playerListContainer == null || playerListEntryPrefab == null) return;
 
-            // Clear existing entries
             foreach (Transform child in playerListContainer)
                 Destroy(child.gameObject);
 
