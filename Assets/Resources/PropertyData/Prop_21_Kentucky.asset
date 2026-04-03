@@ -1,0 +1,28 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: af03b1968a596154aa6b9c721fc0aeab, type: 3}
+  m_Name: Prop_21_Kentucky
+  m_EditorClassIdentifier: Assembly-CSharp::Monopoly.Board.PropertyData
+  propertyName: "\uCF04\uD130\uD0A4 \uAC70\uB9AC"
+  colorGroup: 5
+  boardIndex: 21
+  purchasePrice: 220
+  mortgageValue: 110
+  houseCost: 150
+  baseRent: 18
+  rent1House: 90
+  rent2Houses: 250
+  rent3Houses: 700
+  rent4Houses: 875
+  rentHotel: 1050
+  bannerColor: {r: 0.862, g: 0.082, b: 0.082, a: 1}
+  cardImage: {fileID: 0}

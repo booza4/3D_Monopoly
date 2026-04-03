@@ -1,0 +1,28 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: af03b1968a596154aa6b9c721fc0aeab, type: 3}
+  m_Name: Prop_19_NewYork
+  m_EditorClassIdentifier: Assembly-CSharp::Monopoly.Board.PropertyData
+  propertyName: "\uB274\uC695 \uAC70\uB9AC"
+  colorGroup: 4
+  boardIndex: 19
+  purchasePrice: 200
+  mortgageValue: 100
+  houseCost: 100
+  baseRent: 16
+  rent1House: 80
+  rent2Houses: 220
+  rent3Houses: 600
+  rent4Houses: 800
+  rentHotel: 1000
+  bannerColor: {r: 1, g: 0.647, b: 0, a: 1}
+  cardImage: {fileID: 0}

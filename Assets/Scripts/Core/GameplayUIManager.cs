@@ -1,4 +1,4 @@
-using System.Collections;
+using System.Threading;
 using TMPro;
 using Unity.Netcode;
 using UnityEngine;
@@ -33,8 +33,35 @@ namespace Monopoly.Core
         [SerializeField] private TextMeshProUGUI diceResultText;
         [SerializeField] private TextMeshProUGUI turnInfoText;
 
+        // ── 지갑 UI ──────────────────────────────────────────────────────
+        // ┌─ Unity 연결 가이드 ─────────────────────────────────────────────
+        // │ 1. Hierarchy에서 GameplayCanvas 하위에 UI > Text(TMP) 생성
+        // │    이름 예: "MoneyText"
+        // │ 2. 위치/크기: Anchor=TopLeft, Pos (20,-20), Width=300, Height=60
+        // │ 3. 폰트 크기: 32~40, Bold, Color: 흰색 또는 노란색
+        // │ 4. 이 GameplayUIManager 의 Inspector에서
+        // │    [Money Text] 슬롯에 위에서 만든 MoneyText 오브젝트를 드래그
+        // └────────────────────────────────────────────────────────────────
+        [Header("Wallet Display")]
+        [Tooltip("로컬 플레이어의 소지금을 표시할 TMP 텍스트 (Unity Inspector에서 연결)")]
+        [SerializeField] private TextMeshProUGUI moneyText;
+
+        // ── 구매 팝업 UI ──────────────────────────────────────────────────
+        [Header("Purchase Popup")]
+        [Tooltip("부동산 구매 팝업 패널 GameObject (기본 비활성 — SetActive false)")]
+        [SerializeField] private GameObject      purchasePopupPanel;
+        [Tooltip("팝업 제목 텍스트 ('이 땅을 구매하시겠습니까?')")]
+        [SerializeField] private TextMeshProUGUI purchaseTitleText;
+        [Tooltip("부동산 가격 표시 텍스트 ('가격: $ 0')")]
+        [SerializeField] private TextMeshProUGUI purchasePriceText;
+        [Tooltip("구매(Buy) 버튼")]
+        [SerializeField] private Button          buyButton;
+        [Tooltip("패스(Pass) 버튼")]
+        [SerializeField] private Button          passButton;
+
         // ── 상태 ─────────────────────────────────────────────────────────
-        private Board.DiceController diceController;
+        private Board.DiceController  diceController;
+        private Player.PlayerData     _localPlayerData;   // 로컬 플레이어 지갑 참조
 
         // ────────────────────────────────────────────────────────────────
         private void Awake()
@@ -56,11 +83,14 @@ namespace Monopoly.Core
             else
             {
                 Debug.LogWarning("[GameplayUIManager] DiceController 없음 — 지연 구독 시작.");
-                StartCoroutine(DeferredDiceControllerSubscription());
+                _ = DeferredDiceControllerSubscriptionAsync(destroyCancellationToken);
             }
 
             // TurnManager 이벤트 구독 (씬에 있으면)
-            StartCoroutine(DeferredTurnManagerSubscription());
+            _ = DeferredTurnManagerSubscriptionAsync(destroyCancellationToken);
+
+            // 로컬 플레이어 PlayerData 지갑 구독 (NGO 스폰 이후 가능)
+            _ = DeferredPlayerDataSubscriptionAsync(destroyCancellationToken);
         }
 
         private void OnDestroy()
@@ -70,6 +100,10 @@ namespace Monopoly.Core
 
             if (TurnManager.Instance != null)
                 TurnManager.Instance.OnTurnBegan -= HandleTurnBegan;
+
+            // 지갑 이벤트 구독 해제 (메모리 누수 방지)
+            if (_localPlayerData != null)
+                _localPlayerData.OnMoneyChanged -= HandleMoneyChanged;
         }
 
         // ── UI 초기화 ─────────────────────────────────────────────────────
@@ -85,50 +119,156 @@ namespace Monopoly.Core
             if (rollDiceLabel  != null) rollDiceLabel.text  = "ROLL DICE";
             if (diceResultText != null) diceResultText.text = "";
             if (turnInfoText   != null) turnInfoText.text   = "";
+            if (moneyText      != null) moneyText.text      = "자금: $---";  // 로드 전 플레이스홀더
         }
 
         // ── DiceController 지연 구독 ──────────────────────────────────────
-        private System.Collections.IEnumerator DeferredDiceControllerSubscription()
+        private async Awaitable DeferredDiceControllerSubscriptionAsync(CancellationToken token)
         {
-            float timeout = 15f, elapsed = 0f;
-            while (diceController == null && elapsed < timeout)
+            try
             {
-                diceController = FindFirstObjectByType<Board.DiceController>();
-                if (diceController != null)
+                float timeout = 15f, elapsed = 0f;
+                while (diceController == null && elapsed < timeout)
                 {
-                    diceController.OnDiceRolled += HandleDiceRolled;
-                    Debug.Log($"[GameplayUIManager] ✔ DiceController 지연 구독 ({elapsed:F2}s).");
-                    yield break;
+                    diceController = FindFirstObjectByType<Board.DiceController>();
+                    if (diceController != null)
+                    {
+                        diceController.OnDiceRolled += HandleDiceRolled;
+                        Debug.Log($"[GameplayUIManager] ✔ DiceController 지연 구독 ({elapsed:F2}s).");
+                        return;
+                    }
+                    elapsed += Time.deltaTime;
+                    await Awaitable.NextFrameAsync(token);
                 }
-                elapsed += Time.deltaTime;
-                yield return null;
+                if (diceController == null)
+                    Debug.LogError("[GameplayUIManager] ✖ DiceController를 찾지 못함.");
             }
-            if (diceController == null)
-                Debug.LogError("[GameplayUIManager] ✖ DiceController를 찾지 못함.");
+            catch (System.OperationCanceledException) {}
+        }
+
+        // ── PlayerData 지갑 지연 구독 ─────────────────────────────────────
+        /// <summary>
+        /// NGO가 로컬 플레이어 오브젝트를 스폰할 때까지 기다린 뒤
+        /// PlayerData.OnMoneyChanged 이벤트를 구독하고 초기 잔액을 표시한다.
+        /// NetworkManager가 없는 에디터 단독 실행 환경에서도 안전하게 작동한다.
+        /// </summary>
+        private async Awaitable DeferredPlayerDataSubscriptionAsync(CancellationToken token)
+        {
+            try
+            {
+                float timeout = 20f;
+
+                // ── 1단계: NetworkManager 등장 대기 ─────────────────────────
+                float elapsed = 0f;
+                while (NetworkManager.Singleton == null && elapsed < timeout)
+                {
+                    elapsed += Time.deltaTime;
+                    await Awaitable.NextFrameAsync(token);
+                }
+
+                if (NetworkManager.Singleton == null)
+                {
+                    Debug.LogWarning("[GameplayUIManager] NetworkManager를 찾지 못함 — 지갑 UI 비활성.");
+                    return;
+                }
+
+                // ── 2단계: 로컬 클라이언트 연결 대기 ───────────────────────
+                elapsed = 0f;
+                while (!NetworkManager.Singleton.IsListening && elapsed < timeout)
+                {
+                    elapsed += Time.deltaTime;
+                    await Awaitable.NextFrameAsync(token);
+                }
+
+                // ── 3단계: 로컬 플레이어 오브젝트 스폰 대기 ────────────────
+                elapsed = 0f;
+                NetworkObject localPlayerObj = null;
+                while (localPlayerObj == null && elapsed < timeout)
+                {
+                    localPlayerObj = NetworkManager.Singleton.LocalClient?.PlayerObject;
+
+                    // 폴백: IsOwner로 PlayerData 탐색
+                    if (localPlayerObj == null)
+                    {
+                        foreach (var pd in FindObjectsByType<Player.PlayerData>(FindObjectsSortMode.None))
+                        {
+                            if (pd.IsOwner) { localPlayerObj = pd.NetworkObject; break; }
+                        }
+                    }
+
+                    if (localPlayerObj == null)
+                    {
+                        elapsed += Time.deltaTime;
+                        await Awaitable.NextFrameAsync(token);
+                    }
+                }
+
+                if (localPlayerObj == null)
+                {
+                    Debug.LogWarning("[GameplayUIManager] 로컬 PlayerObject를 찾지 못함 — " +
+                                     "PlayerPrefab에 NetworkObject 컴포넌트가 있는지 확인하세요.");
+                    return;
+                }
+
+                // ── 4단계: PlayerData 컴포넌트 획득 ────────────────────────
+                _localPlayerData = localPlayerObj.GetComponent<Player.PlayerData>();
+                if (_localPlayerData == null)
+                {
+                    Debug.LogWarning("[GameplayUIManager] PlayerObject에 PlayerData가 없음 — " +
+                                     "'Monopoly → 3. PlayerPrefab에 PlayerData 자동 부착' 실행 후 재시도.");
+                    return;
+                }
+
+                // ── 5단계: 이벤트 구독 + 초기 잔액 표시 ───────────────────
+                _localPlayerData.OnMoneyChanged += HandleMoneyChanged;
+                RefreshMoneyUI(_localPlayerData.Money);
+
+                Debug.Log($"[GameplayUIManager] ✔ 지갑 UI 연결 완료 — " +
+                          $"ClientId={_localPlayerData.OwnerClientId}, 잔액=${_localPlayerData.Money}");
+            }
+            catch (System.OperationCanceledException) {}
+        }
+
+        // ── 잔액 변경 콜백 ────────────────────────────────────────────────
+        /// <summary>PlayerData.OnMoneyChanged(oldVal, newVal) 수신 시 호출.</summary>
+        private void HandleMoneyChanged(int oldVal, int newVal)
+        {
+            RefreshMoneyUI(newVal);
+            Debug.Log($"[GameplayUIManager] 잔액 변경: ${oldVal} → ${newVal}");
+        }
+
+        /// <summary>moneyText UI를 최신 잔액으로 갱신.</summary>
+        private void RefreshMoneyUI(int amount)
+        {
+            if (moneyText == null) return;
+            moneyText.text = $"자금: ${amount:N0}";
         }
 
         // ── TurnManager 지연 구독 ─────────────────────────────────────────
-        private System.Collections.IEnumerator DeferredTurnManagerSubscription()
+        private async Awaitable DeferredTurnManagerSubscriptionAsync(CancellationToken token)
         {
-            float timeout = 15f, elapsed = 0f;
-            while (TurnManager.Instance == null && elapsed < timeout)
+            try
             {
-                elapsed += Time.deltaTime;
-                yield return null;
-            }
+                float timeout = 15f, elapsed = 0f;
+                while (TurnManager.Instance == null && elapsed < timeout)
+                {
+                    elapsed += Time.deltaTime;
+                    await Awaitable.NextFrameAsync(token);
+                }
 
-            if (TurnManager.Instance != null)
-            {
-                TurnManager.Instance.OnTurnBegan += HandleTurnBegan;
-                // 현재 상태로 버튼 초기화
-                bool isMyTurn = TurnManager.Instance.IsMyTurn;
-                SetRollButtonState(isMyTurn);
-                Debug.Log($"[GameplayUIManager] TurnManager 구독 완료. 내 턴={isMyTurn}");
+                if (TurnManager.Instance != null)
+                {
+                    TurnManager.Instance.OnTurnBegan += HandleTurnBegan;
+                    bool isMyTurn = TurnManager.Instance.IsMyTurn;
+                    SetRollButtonState(isMyTurn);
+                    Debug.Log($"[GameplayUIManager] TurnManager 구독 완료. 내 턴={isMyTurn}");
+                }
+                else
+                {
+                    Debug.Log("[GameplayUIManager] TurnManager 없음 — 버튼 항상 활성 (단일 플레이어 모드).");
+                }
             }
-            else
-            {
-                Debug.Log("[GameplayUIManager] TurnManager 없음 — 버튼 항상 활성 (단일 플레이어 모드).");
-            }
+            catch (System.OperationCanceledException) {}
         }
 
         // ── 턴 변경 콜백 ─────────────────────────────────────────────────
@@ -201,21 +341,12 @@ namespace Monopoly.Core
 
             // ── UI 갱신 (모든 클라이언트 공통) ──────────────────────────
             if (diceResultText != null) diceResultText.text = result;
+            if (rollDiceLabel  != null) rollDiceLabel.text  = "이동 중…";
+            if (rollDiceButton != null) rollDiceButton.interactable = false;
 
-            // ── 이동 명령: 오직 주사위를 굴린 클라이언트만 ───────────────
-            bool iAmTheRoller = NetworkManager.Singleton != null &&
-                                NetworkManager.Singleton.LocalClientId == rollerClientId;
-
-            if (!iAmTheRoller)
-            {
-                Debug.Log($"[GameplayUIManager] 내가 롤하지 않았으므로 이동 명령 생략 " +
-                          $"(roller={rollerClientId}).");
-                return;
-            }
-
-            // 내가 롤한 클라이언트 → 서버에 이동 요청
-            Debug.Log($"[GameplayUIManager] 내가 롤어 — RequestMoveServerRpc({totalSteps}) 호출.");
-            TriggerLocalPlayerMovement(totalSteps);
+            // ── 이동은 서버가 GameManager.HandleDiceRolled → BeginTokenMovement 으로 처리 ──
+            // 여기서 RequestMoveServerRpc 를 호출하면 MoveBySteps 가 중복 실행되어
+            // 더블 판정 경로(OnMovementComplete → EndCurrentTurn)가 깨진다.
         }
 
         // ── 이동 트리거 ──────────────────────────────────────────────────
@@ -266,6 +397,33 @@ namespace Monopoly.Core
         }
 
         // ── 공개 메서드 ──────────────────────────────────────────────────
+
+        /// <summary>
+        /// GameManager.NotifyRollDicePhaseClientRpc 에서 호출됨.
+        /// RollDice 상태 진입 시 (첫 굴림 / 더블 추가 굴림 모두)
+        /// 해당 플레이어의 주사위 버튼을 활성화한다.
+        /// </summary>
+        public void OnRollDicePhase(ulong activePlayerId)
+        {
+            bool isMyTurn = NetworkManager.Singleton != null &&
+                            NetworkManager.Singleton.LocalClientId == activePlayerId;
+
+            SetRollButtonState(isMyTurn);
+
+            if (isMyTurn)
+                Debug.Log("[GameplayUIManager] RollDice 상태 진입 — 주사위 버튼 활성화.");
+        }
+
+        /// <summary>
+        /// GameManager.NotifyMovementCompleteClientRpc 에서 호출.
+        /// 이동 완료 시 ROLLING/이동 중 UI를 해제한다.
+        /// </summary>
+        public void OnTokenMovementComplete()
+        {
+            if (rollDiceLabel  != null) rollDiceLabel.text  = "완료";
+            if (rollDiceButton != null) rollDiceButton.interactable = false;
+        }
+
         public void Show() { if (gameplayCanvas != null) gameplayCanvas.gameObject.SetActive(true); }
         public void Hide() { if (gameplayCanvas != null) gameplayCanvas.gameObject.SetActive(false); }
     }

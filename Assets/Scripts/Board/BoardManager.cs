@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+using System.Linq;
 using Unity.Netcode;
 using UnityEngine;
 
@@ -25,6 +27,11 @@ namespace Monopoly.Board
         public const int JailTileIndex = 10;
         public const int GoSalary      = 200;
 
+        // ── 컬러 그룹 캐시 ───────────────────────────────────────────────
+        // 타일 배열이 확정된 뒤 한 번 빌드하여 PropertyTile 이 그룹 조회 시 재사용.
+        // ColorGroup → 해당 그룹의 PropertyTile 목록
+        private Dictionary<ColorGroup, List<PropertyTile>> _groupCache;
+
         // ── Public reads ─────────────────────────────────────────────────
         public int TileCount => tiles != null ? tiles.Length : 0;
 
@@ -42,6 +49,7 @@ namespace Monopoly.Board
         {
             // Safety net: retry auto-discover if Awake ran before scene was fully ready
             AutoDiscoverTiles();
+            BuildGroupCache();   // 타일 배열 확정 후 컬러 그룹 캐시 생성
 
             Debug.Log($"[BoardManager] Spawned. Tiles: {TileCount}, Waypoints: {tileWaypoints?.Length}");
 
@@ -122,6 +130,7 @@ namespace Monopoly.Board
                 tiles         = foundTiles;
                 tileWaypoints = foundWaypoints;
                 Debug.Log($"[BoardManager] Auto-discovered {count} tiles from '{parent.name}'.");
+                BuildGroupCache();   // 새로 발견된 타일로 그룹 캐시 재빌드
             }
             else
             {
@@ -164,6 +173,22 @@ namespace Monopoly.Board
         }
 
         /// <summary>
+        /// 특정 <see cref="ColorGroup"/> 에 속하는 모든 <see cref="PropertyTile"/> 을 반환.
+        /// 내부 캐시가 있으면 O(1), 없으면 씬 전체 검색 후 캐시에 추가.
+        /// </summary>
+        public IReadOnlyList<PropertyTile> GetTilesInGroup(ColorGroup group)
+        {
+            // 캐시가 아직 없거나(최초 호출) 그룹 키가 없으면 씬에서 다시 검색
+            if (_groupCache == null)
+                BuildGroupCache();
+
+            if (_groupCache != null && _groupCache.TryGetValue(group, out var list))
+                return list;
+
+            return null;
+        }
+
+        /// <summary>
         /// Wrap a raw index back onto the 40-tile board.
         /// Returns the clamped index (0-39).
         /// </summary>
@@ -190,7 +215,7 @@ namespace Monopoly.Board
         public void GrantGoSalary(ulong clientId)
         {
             if (!IsServer) return;
-            var data = Core.GameManager.Instance?.GetPlayerData(clientId);
+            var data = Core.GameManager.GetInstance()?.GetPlayerData(clientId);
             if (data != null)
             {
                 data.AddMoney(GoSalary);
@@ -206,11 +231,43 @@ namespace Monopoly.Board
         {
             if (!IsServer) return;
             var tile     = GetTile(tileIndex);
-            var data     = Core.GameManager.Instance?.GetPlayerData(clientId);
+            var data     = Core.GameManager.GetInstance()?.GetPlayerData(clientId);
             if (tile == null || data == null) return;
 
             Debug.Log($"[BoardManager] Client {clientId} landed on tile {tileIndex} ({tile.TileName}).");
             tile.OnPlayerLanded(data);
+        }
+        // ── 내부: 컬러 그룹 캐시 빌드 ───────────────────────────────────────
+        /// <summary>
+        /// 씬 내 모든 PropertyTile 을 ColorGroup 별로 분류해 _groupCache 에 저장.
+        /// tiles[] 배열이 확정된 직후(AutoDiscoverTiles 완료, OnNetworkSpawn)에 호출.
+        /// 이후 PropertyTile.GetGroupTiles() 가 FindObjectsByType 없이 O(1) 조회 가능.
+        /// </summary>
+        private void BuildGroupCache()
+        {
+            if (tiles == null || tiles.Length == 0) return;
+
+            _groupCache = new Dictionary<ColorGroup, List<PropertyTile>>();
+
+            foreach (var tile in tiles)
+            {
+                if (tile == null) continue;
+                var pt = tile as PropertyTile;
+                if (pt == null) continue;
+
+                var group = pt.Data?.colorGroup ?? ColorGroup.None;
+                if (group == ColorGroup.None) continue;
+
+                if (!_groupCache.TryGetValue(group, out var list))
+                {
+                    list = new List<PropertyTile>();
+                    _groupCache[group] = list;
+                }
+                list.Add(pt);
+            }
+
+            int total = _groupCache.Values.Sum(l => l.Count);
+            Debug.Log($"[BoardManager] 컬러 그룹 캐시 빌드 완료 — {_groupCache.Count}개 그룹, {total}개 PropertyTile 등록.");
         }
     }
 }

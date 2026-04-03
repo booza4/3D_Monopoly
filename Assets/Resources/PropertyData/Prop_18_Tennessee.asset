@@ -1,0 +1,28 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: af03b1968a596154aa6b9c721fc0aeab, type: 3}
+  m_Name: Prop_18_Tennessee
+  m_EditorClassIdentifier: Assembly-CSharp::Monopoly.Board.PropertyData
+  propertyName: "\uD14C\uB124\uC2DC \uAC70\uB9AC"
+  colorGroup: 4
+  boardIndex: 18
+  purchasePrice: 180
+  mortgageValue: 90
+  houseCost: 100
+  baseRent: 14
+  rent1House: 70
+  rent2Houses: 200
+  rent3Houses: 550
+  rent4Houses: 750
+  rentHotel: 950
+  bannerColor: {r: 1, g: 0.647, b: 0, a: 1}
+  cardImage: {fileID: 0}

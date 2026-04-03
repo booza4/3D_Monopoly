@@ -39,6 +39,7 @@ namespace Monopoly.Core
         public event Action OnRollDice;
         public event Action OnMoveToken;
         public event Action OnTileAction;
+        public event Action OnCheckBankrupt;
         public event Action OnPostTurn;
         public event Action OnGameOver;
 
@@ -66,7 +67,9 @@ namespace Monopoly.Core
 
             if (currentState.Value == newState)
             {
-                Debug.LogWarning($"[FSM] Already in state {newState}, no transition needed.");
+                Debug.LogWarning($"[FSM] Already in state {newState} — forcing re-entry.");
+                // Force re-entry by firing events directly
+                HandleStateChanged(newState, newState);
                 return;
             }
 
@@ -85,8 +88,9 @@ namespace Monopoly.Core
                 case GameState.TurnStart:   OnTurnStart?.Invoke();  break;
                 case GameState.RollDice:    OnRollDice?.Invoke();   break;
                 case GameState.MoveToken:   OnMoveToken?.Invoke();  break;
-                case GameState.TileAction:  OnTileAction?.Invoke(); break;
-                case GameState.PostTurn:    OnPostTurn?.Invoke();   break;
+                case GameState.TileAction:     OnTileAction?.Invoke();    break;
+                case GameState.CheckBankrupt:  OnCheckBankrupt?.Invoke(); break;
+                case GameState.PostTurn:       OnPostTurn?.Invoke();      break;
                 case GameState.GameOver:    OnGameOver?.Invoke();   break;
             }
         }

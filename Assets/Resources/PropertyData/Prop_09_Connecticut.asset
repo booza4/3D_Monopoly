@@ -1,0 +1,28 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: af03b1968a596154aa6b9c721fc0aeab, type: 3}
+  m_Name: Prop_09_Connecticut
+  m_EditorClassIdentifier: Assembly-CSharp::Monopoly.Board.PropertyData
+  propertyName: "\uCEE4\uB124\uD2F0\uCEF7 \uAC70\uB9AC"
+  colorGroup: 2
+  boardIndex: 9
+  purchasePrice: 120
+  mortgageValue: 60
+  houseCost: 50
+  baseRent: 8
+  rent1House: 40
+  rent2Houses: 100
+  rent3Houses: 300
+  rent4Houses: 450
+  rentHotel: 600
+  bannerColor: {r: 0.678, g: 0.847, b: 0.902, a: 1}
+  cardImage: {fileID: 0}

@@ -1,5 +1,12 @@
 {
   "dependencies": {
+    "com.quaza.unitymcp": {
+      "version": "https://github.com/quazaai/UnityMCPIntegration.git",
+      "depth": 0,
+      "source": "git",
+      "dependencies": {},
+      "hash": "d1515b326e2fc14b39de5a08534159ba29963c7d"
+    },
     "com.unity.ai.navigation": {
       "version": "2.0.10",
       "depth": 0,

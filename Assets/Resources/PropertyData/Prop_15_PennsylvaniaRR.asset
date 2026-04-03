@@ -1,0 +1,28 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: af03b1968a596154aa6b9c721fc0aeab, type: 3}
+  m_Name: Prop_15_PennsylvaniaRR
+  m_EditorClassIdentifier: Assembly-CSharp::Monopoly.Board.PropertyData
+  propertyName: "\uD39C\uC2E4\uBCA0\uC774\uB2C8\uC544 \uCCA0\uB3C4\uC5ED"
+  colorGroup: 9
+  boardIndex: 15
+  purchasePrice: 200
+  mortgageValue: 100
+  houseCost: 0
+  baseRent: 25
+  rent1House: 50
+  rent2Houses: 100
+  rent3Houses: 200
+  rent4Houses: 200
+  rentHotel: 200
+  bannerColor: {r: 0.2, g: 0.2, b: 0.2, a: 1}
+  cardImage: {fileID: 0}

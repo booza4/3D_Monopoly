@@ -1,4 +1,4 @@
-using System.Collections;
+using System.Threading;
 using Unity.Netcode;
 using UnityEngine;
 using UnityEngine.InputSystem.EnhancedTouch;
@@ -41,7 +41,7 @@ namespace Monopoly.Player
         private bool   longPressActive;
         private float  touchStartTime;
         private Vector2 touchStartPos;
-        private Coroutine longPressCoroutine;
+        private CancellationTokenSource longPressCts;
 
         // ────────────────────────────────────────────────────────────────
         private void Awake()
@@ -77,19 +77,20 @@ namespace Monopoly.Player
             touchStartPos  = finger.screenPosition;
             longPressActive = false;
 
-            if (longPressCoroutine != null) StopCoroutine(longPressCoroutine);
-            longPressCoroutine = StartCoroutine(LongPressDetector(finger.screenPosition));
+            longPressCts?.Cancel();
+            longPressCts?.Dispose();
+            longPressCts = new CancellationTokenSource();
+            var linked = CancellationTokenSource.CreateLinkedTokenSource(longPressCts.Token, destroyCancellationToken);
+            _ = LongPressDetectorAsync(finger.screenPosition, linked.Token);
         }
 
         private void HandleFingerUp(Finger finger)
         {
             if (finger.index != 0) return;
 
-            if (longPressCoroutine != null)
-            {
-                StopCoroutine(longPressCoroutine);
-                longPressCoroutine = null;
-            }
+            longPressCts?.Cancel();
+            longPressCts?.Dispose();
+            longPressCts = null;
 
             if (longPressActive) return;  // was a long-press, not a tap
 
@@ -197,20 +198,23 @@ namespace Monopoly.Player
                 OnLongPress?.Invoke(hit.Value.point);
         }
 
-        // ── Long-Press Coroutine ──────────────────────────────────────────
-        private IEnumerator LongPressDetector(Vector2 startPos)
+        // ── Long-Press Awaitable ─────────────────────────────────────────
+        private async Awaitable LongPressDetectorAsync(Vector2 startPos, CancellationToken token)
         {
-            yield return new WaitForSecondsRealtime(longPressThreshold);
-            // Check finger hasn't moved too far
-            if (Touch.activeFingers.Count > 0)
+            try
             {
-                float drift = Vector2.Distance(Touch.activeFingers[0].screenPosition, startPos);
-                if (drift < swipeThreshold)
+                await Awaitable.WaitForSecondsAsync(longPressThreshold, token);
+                if (Touch.activeFingers.Count > 0)
                 {
-                    longPressActive = true;
-                    ProcessLongPress(startPos);
+                    float drift = Vector2.Distance(Touch.activeFingers[0].screenPosition, startPos);
+                    if (drift < swipeThreshold)
+                    {
+                        longPressActive = true;
+                        ProcessLongPress(startPos);
+                    }
                 }
             }
+            catch (System.OperationCanceledException) {}
         }
 
         // ── Raycast Helper ────────────────────────────────────────────────

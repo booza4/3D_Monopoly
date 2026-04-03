@@ -1,0 +1,28 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: af03b1968a596154aa6b9c721fc0aeab, type: 3}
+  m_Name: Prop_11_StCharles
+  m_EditorClassIdentifier: Assembly-CSharp::Monopoly.Board.PropertyData
+  propertyName: "\uC138\uC778\uD2B8\uCC30\uC2A4 \uAD11\uC7A5"
+  colorGroup: 3
+  boardIndex: 11
+  purchasePrice: 140
+  mortgageValue: 70
+  houseCost: 100
+  baseRent: 10
+  rent1House: 50
+  rent2Houses: 150
+  rent3Houses: 450
+  rent4Houses: 625
+  rentHotel: 750
+  bannerColor: {r: 0.847, g: 0.357, b: 0.624, a: 1}
+  cardImage: {fileID: 0}

@@ -1,0 +1,28 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: af03b1968a596154aa6b9c721fc0aeab, type: 3}
+  m_Name: Prop_32_NorthCarolina
+  m_EditorClassIdentifier: Assembly-CSharp::Monopoly.Board.PropertyData
+  propertyName: "\uB178\uC2A4\uCE90\uB864\uB77C\uC774\uB098 \uAC70\uB9AC"
+  colorGroup: 7
+  boardIndex: 32
+  purchasePrice: 300
+  mortgageValue: 150
+  houseCost: 200
+  baseRent: 26
+  rent1House: 130
+  rent2Houses: 390
+  rent3Houses: 900
+  rent4Houses: 1100
+  rentHotel: 1275
+  bannerColor: {r: 0, g: 0.565, b: 0.255, a: 1}
+  cardImage: {fileID: 0}

@@ -1,0 +1,28 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: af03b1968a596154aa6b9c721fc0aeab, type: 3}
+  m_Name: Prop_12_ElectricCompany
+  m_EditorClassIdentifier: Assembly-CSharp::Monopoly.Board.PropertyData
+  propertyName: "\uC804\uB825 \uD68C\uC0AC"
+  colorGroup: 10
+  boardIndex: 12
+  purchasePrice: 150
+  mortgageValue: 75
+  houseCost: 0
+  baseRent: 28
+  rent1House: 0
+  rent2Houses: 0
+  rent3Houses: 0
+  rent4Houses: 0
+  rentHotel: 0
+  bannerColor: {r: 0.85, g: 0.85, b: 0.85, a: 1}
+  cardImage: {fileID: 0}
